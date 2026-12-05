@@ -93,9 +93,10 @@ export async function postsRoute(app: FastifyInstance){
                    not: null
                }
            },
-           orderBy: {
-               publishedAt: "desc"
-           },
+           orderBy: [
+               { publishedAt: "desc" },
+               { id: "desc" }
+           ],
            select: {
                id: true,
                title: true,
@@ -104,7 +105,14 @@ export async function postsRoute(app: FastifyInstance){
                status: true,
                publishedAt: true,
                authorId: true,
-               createdAt: true
+               createdAt: true,
+               author: {
+                   select: {
+                       id: true,
+                       name: true,
+                       image: true
+                   }
+               }
            }
        })
 
@@ -112,13 +120,10 @@ export async function postsRoute(app: FastifyInstance){
     })
 
     app.get<{ Params: { slug: string} }>("/api/posts/:slug", async (request, reply) => {
-        const userSession = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) })
         const { slug } = request.params
 
         const post = await prisma.post.findUnique({
-            where: {
-                slug: slug,
-            },
+            where: { slug },
             select: {
                 id: true,
                 title: true,
@@ -130,30 +135,32 @@ export async function postsRoute(app: FastifyInstance){
                 publishedAt: true,
                 createdAt: true,
                 updatedAt: true,
+                author: {
+                    select: {
+                        id: true,
+                        name: true,
+                        image: true
+                    }
+                }
             }
         })
         if(!post) return reply.code(404).send({ message: "Post not found"})
-        if(post?.status === PostStatus.PUBLISHED && post.publishedAt !== null){
-            return reply.code(200).send({ post })
-        }
-        if(post?.status === PostStatus.DRAFT){
-            if(!userSession) return reply.code(404).send({ message: "Post not found" })
-        }
+
+        if(post?.status === PostStatus.PUBLISHED && post.publishedAt !== null) return reply.code(200).send({ post })
+        const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) })
+
+        if (!session) return reply.code(404).send({ message: "Post not found" })
+
         const user = await prisma.user.findUnique({
-            where: {
-                id: userSession?.user.id
-            },
-            select: {
-                role: true
-            }
+            where: { id: session.user.id },
+            select: { role: true }
         })
-        if(!user) return reply.code(404).send({ message: "Post not found" })
 
-        const isAdmin = user.role === UserRole.ADMIN
+        if (!user) return reply.code(404).send({ message: "Post not found" })
 
-        const isAuthorOwner = user.role === UserRole.AUTHOR && post?.authorId === userSession?.user.id
-        if(!isAdmin && !isAuthorOwner) return reply.code(404).send({ message: "Post not found" })
-        
+        const canView = user.role === UserRole.ADMIN || (user.role === UserRole.AUTHOR && post.authorId === session.user.id)
+
+        if (!canView) return reply.code(404).send({ message: "Post not found" })
         return reply.code(200).send({ post })
     })
 }
