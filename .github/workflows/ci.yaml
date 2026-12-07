@@ -33,7 +33,7 @@ jobs:
       DATABASE_URL: postgresql://app:test_password@localhost:5432/tech_platform_test
       BETTER_AUTH_SECRET: test-only-secret-that-is-long-enough-for-better-auth
       BETTER_AUTH_URL: http://localhost:3000
-
+      FRONTEND_URL: http://localhost:3001
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
