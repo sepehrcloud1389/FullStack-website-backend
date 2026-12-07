@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { buildApp } from "../src/app.js";
 
 test("GET /health returns the expected response", async () => {
-  const app = buildApp();
+  const app = await buildApp();
 
   try {
     const response = await app.inject({

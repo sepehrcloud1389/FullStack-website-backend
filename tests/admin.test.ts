@@ -8,7 +8,7 @@ import { env } from '../src/config/env.js'
 import { UserRole } from '../src/generated/prisma/client.js'
 
 test("admin role management", async () => {
-    const app = buildApp()
+    const app = await buildApp()
 
     const password = "TestPassword123!"
     const testId = randomUUID()

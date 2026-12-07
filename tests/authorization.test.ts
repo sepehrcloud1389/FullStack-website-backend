@@ -8,7 +8,7 @@ import { env } from '../src/config/env.js'
 import { UserRole } from '../src/generated/prisma/client.js'
 
 test('admin authorizaion', async () => {
-    const app = buildApp()
+    const app = await buildApp()
 
     const email = `rbac-test-${randomUUID()}@example.com`
     const password = "TestPassword123!"

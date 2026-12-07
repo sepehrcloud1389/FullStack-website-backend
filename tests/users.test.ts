@@ -7,7 +7,7 @@ import { prisma } from "../src/lib/prisma.js";
 import { env } from "../src/config/env.js";
 
 test("user profile endpoints", async () => {
-  const app = buildApp();
+  const app = await buildApp();
 
   const password = "TestPassword123!";
   const testId = randomUUID();
@@ -73,10 +73,7 @@ test("user profile endpoints", async () => {
   try {
     // Create two separate users.
     const user = await createAccount(userEmail, "Profile Test User");
-    const otherUser = await createAccount(
-      otherUserEmail,
-      "Other Profile User",
-    );
+    const otherUser = await createAccount(otherUserEmail, "Other Profile User");
 
     // -------------------------------------------
     // Public profile retrieval
@@ -140,10 +137,7 @@ test("user profile endpoints", async () => {
     });
 
     assert.equal(updateName.statusCode, 200);
-    assert.equal(
-      updateName.json().user.name,
-      "Updated Profile User",
-    );
+    assert.equal(updateName.json().user.name, "Updated Profile User");
 
     const updatedUser = await prisma.user.findUnique({
       where: { id: user.id },
