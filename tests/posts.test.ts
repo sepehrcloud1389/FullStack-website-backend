@@ -242,3 +242,161 @@ test("get published post by slug", async () => {
     await app.close();
   }
 });
+
+test("post deletion", async () => {
+  const app = await buildApp();
+  const password = "TestPassword123!";
+  const testId = randomUUID();
+
+  const authorEmail = `delete-author-${testId}@example.com`;
+  const otherAuthorEmail = `delete-other-author-${testId}@example.com`;
+  const memberEmail = `delete-member-${testId}@example.com`;
+  const adminEmail = `delete-admin-${testId}@example.com`;
+  let authorId: string | undefined;
+  let otherAuthorId: string | undefined;
+
+  async function createAccount(email: string, name: string) {
+    const signup = await app.inject({
+      method: "POST",
+      url: "/api/auth/sign-up/email",
+      headers: { origin: env.BETTER_AUTH_URL },
+      payload: { name, email, password },
+    });
+
+    assert.equal(signup.statusCode, 200);
+
+    const login = await app.inject({
+      method: "POST",
+      url: "/api/auth/sign-in/email",
+      headers: { origin: env.BETTER_AUTH_URL },
+      payload: { email, password },
+    });
+
+    assert.equal(login.statusCode, 200);
+
+    const rawCookie = login.headers["set-cookie"];
+    assert.ok(rawCookie);
+
+    const cookieHeaders = Array.isArray(rawCookie)
+      ? rawCookie
+      : rawCookie.split(/,\s*(?=[^;,]+=)/);
+
+    const cookie = cookieHeaders
+      .map((value) => value.split(";", 1)[0])
+      .join("; ");
+
+    const user = await prisma.user.findUnique({
+      where: { email },
+      select: { id: true },
+    });
+
+    assert.ok(user);
+    return { id: user.id, cookie };
+  }
+
+  try {
+    const author = await createAccount(authorEmail, "Post Deletion Author");
+    const otherAuthor = await createAccount(
+      otherAuthorEmail,
+      "Other Post Deletion Author",
+    );
+    const member = await createAccount(memberEmail, "Post Deletion Member");
+    const admin = await createAccount(adminEmail, "Post Deletion Admin");
+    authorId = author.id;
+    otherAuthorId = otherAuthor.id;
+
+    await prisma.user.update({
+      where: { id: author.id },
+      data: { role: UserRole.AUTHOR },
+    });
+    await prisma.user.update({
+      where: { id: otherAuthor.id },
+      data: { role: UserRole.AUTHOR },
+    });
+    await prisma.user.update({
+      where: { id: admin.id },
+      data: { role: UserRole.ADMIN },
+    });
+
+    const ownPost = await prisma.post.create({
+      data: {
+        title: "Author's Deletable Post",
+        slug: `author-deletable-post-${testId}`,
+        content: "This post can be deleted by its author.",
+        status: PostStatus.PUBLISHED,
+        publishedAt: new Date(),
+        authorId: author.id,
+      },
+    });
+    const otherPost = await prisma.post.create({
+      data: {
+        title: "Admin Deletable Post",
+        slug: `admin-deletable-post-${testId}`,
+        content: "This post can be deleted by an admin.",
+        status: PostStatus.DRAFT,
+        authorId: otherAuthor.id,
+      },
+    });
+
+    const anonymousRequest = await app.inject({
+      method: "DELETE",
+      url: `/api/posts/${ownPost.slug}`,
+    });
+    assert.equal(anonymousRequest.statusCode, 401);
+
+    const memberRequest = await app.inject({
+      method: "DELETE",
+      url: `/api/posts/${ownPost.slug}`,
+      headers: { cookie: member.cookie },
+    });
+    assert.equal(memberRequest.statusCode, 403);
+
+    const wrongAuthorRequest = await app.inject({
+      method: "DELETE",
+      url: `/api/posts/${otherPost.slug}`,
+      headers: { cookie: author.cookie },
+    });
+    assert.equal(wrongAuthorRequest.statusCode, 403);
+
+    const ownerRequest = await app.inject({
+      method: "DELETE",
+      url: `/api/posts/${ownPost.slug}`,
+      headers: { cookie: author.cookie },
+    });
+    assert.equal(ownerRequest.statusCode, 200);
+    assert.equal(ownerRequest.json().post.id, ownPost.id);
+    assert.equal(
+      await prisma.post.findUnique({ where: { id: ownPost.id } }),
+      null,
+    );
+
+    const adminRequest = await app.inject({
+      method: "DELETE",
+      url: `/api/posts/${otherPost.slug}`,
+      headers: { cookie: admin.cookie },
+    });
+    assert.equal(adminRequest.statusCode, 200);
+    assert.equal(adminRequest.json().post.id, otherPost.id);
+
+    const missingRequest = await app.inject({
+      method: "DELETE",
+      url: `/api/posts/missing-post-${testId}`,
+      headers: { cookie: admin.cookie },
+    });
+    assert.equal(missingRequest.statusCode, 404);
+  } finally {
+    const authorIds = [authorId, otherAuthorId].filter(
+      (id): id is string => id !== undefined,
+    );
+    if (authorIds.length > 0) {
+      await prisma.post.deleteMany({
+        where: { authorId: { in: authorIds } },
+      });
+    }
+
+    await prisma.user.deleteMany({
+      where: { email: { in: [authorEmail, otherAuthorEmail, memberEmail, adminEmail] } },
+    });
+    await app.close();
+  }
+});

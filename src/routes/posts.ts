@@ -15,6 +15,10 @@ const createPostSchema = z
   })
   .strict()
 
+const postParamsSchema = z.object({
+    slug: z.string().trim().min(1).max(100)
+})
+
 export async function postsRoute(app: FastifyInstance){
     // Create a new post
     app.post("/api/posts", async (request, reply) => {
@@ -162,5 +166,80 @@ export async function postsRoute(app: FastifyInstance){
 
         if (!canView) return reply.code(404).send({ message: "Post not found" })
         return reply.code(200).send({ post })
+    })
+
+    app.delete<{ Params: { slug: string } }>("/api/posts/:slug", async (request, reply) => {
+        const paramsResult = postParamsSchema.safeParse(request.params)
+
+        if (!paramsResult.success) {
+            return reply.code(400).send({
+                error: "Invalid post slug",
+                details: paramsResult.error.issues
+            })
+        }
+
+        const session = await auth.api.getSession({
+            headers: fromNodeHeaders(request.headers)
+        })
+
+        if (!session) {
+            return reply.code(401).send({ error: "Authentication required" })
+        }
+
+        const post = await prisma.post.findUnique({
+            where: { slug: paramsResult.data.slug },
+            select: {
+                id: true,
+                title: true,
+                slug: true,
+                authorId: true
+            }
+        })
+
+        if (!post) {
+            return reply.code(404).send({ error: "Post not found" })
+        }
+
+        const user = await prisma.user.findUnique({
+            where: { id: session.user.id },
+            select: { role: true }
+        })
+
+        if (!user) {
+            return reply.code(401).send({ error: "User not found" })
+        }
+
+        const isAdmin = user.role === UserRole.ADMIN
+        const isAuthorOwner =
+            user.role === UserRole.AUTHOR &&
+            post.authorId === session.user.id
+
+        if (!isAdmin && !isAuthorOwner) {
+            return reply.code(403).send({ error: "Insufficient permissions" })
+        }
+
+        try {
+            await prisma.post.delete({
+                where: { id: post.id }
+            })
+        } catch (error) {
+            if (
+                error instanceof Prisma.PrismaClientKnownRequestError &&
+                error.code === "P2025"
+            ) {
+                return reply.code(404).send({ error: "Post not found" })
+            }
+
+            throw error
+        }
+
+        return reply.code(200).send({
+            message: "Post deleted successfully",
+            post: {
+                id: post.id,
+                title: post.title,
+                slug: post.slug
+            }
+        })
     })
 }
